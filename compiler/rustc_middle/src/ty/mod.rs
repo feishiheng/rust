@@ -1883,6 +1883,16 @@ impl<'tcx> TyCtxt<'tcx> {
         args: GenericArgsRef<'tcx>,
     ) -> Result<&'tcx CoroutineLayout<'tcx>, &'tcx LayoutError<'tcx>> {
         let coroutine_kind_ty = args.as_coroutine().kind_ty();
+
+        // For local coroutines, check coroutine obligations before computing the layout.
+        // This ensures that any errors from stalled predicates are reported before MIR
+        // validation runs, preventing an ICE when MIR validation fails but
+        // `dcx().has_errors()` returns `None`.
+        if let Some(_local_def_id) = def_id.as_local() {
+            let root_def_id = self.typeck_root_def_id(def_id).expect_local();
+            let _ = self.ensure_ok().check_coroutine_obligations(root_def_id);
+        }
+
         let mir = self.optimized_mir(def_id);
         let ty = || Ty::new_coroutine(self, def_id, args);
         // Regular coroutine
